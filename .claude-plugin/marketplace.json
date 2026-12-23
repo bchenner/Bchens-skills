@@ -1,0 +1,100 @@
+{
+  "name": "bchens-skills",
+  "owner": {
+    "name": "Bchen",
+    "url": "https://github.com/bchenner"
+  },
+  "description": "Bchen's skills for Claude Code.",
+  "plugins": [
+    {
+      "name": "agent-md-cleanup-protocol",
+      "description": "Strip out agent rules written for an older model; keep everything about the project.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/agent-md-cleanup-protocol"
+      ]
+    },
+    {
+      "name": "file-structure-audit",
+      "description": "Audit where a repo's rules live and overhaul it so agents follow them.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/file-structure-audit"
+      ]
+    },
+    {
+      "name": "session-handoff",
+      "description": "End a session with a summary a fresh agent can continue from.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/session-handoff"
+      ]
+    },
+    {
+      "name": "easy-toast-notifications",
+      "description": "A desktop toast and a sound each time Claude ends its turn.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/easy-toast-notifications"
+      ]
+    },
+    {
+      "name": "ui-ux-audit",
+      "description": "Audit every page and control of a web app, then write and enforce its UX standard.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/ui-ux-audit"
+      ]
+    },
+    {
+      "name": "book-to-framework",
+      "description": "Turn books into tested rules and checklists for a project.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/book-to-framework"
+      ]
+    },
+    {
+      "name": "tutorial-to-curriculum",
+      "description": "Turn a YouTube tutorial or playlist into a training manual with tests.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/tutorial-to-curriculum"
+      ]
+    },
+    {
+      "name": "creator-scanner",
+      "description": "Break down a TikTok or Instagram creator's most viral videos.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/creator-scanner"
+      ]
+    },
+    {
+      "name": "gsheets",
+      "description": "Read, write and format Google Sheets with a service account.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/gsheets"
+      ]
+    },
+    {
+      "name": "oat-refresh",
+      "description": "Sync a TikTok creator roster sheet into a dashboard and scrape new videos.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/oat-refresh"
+      ]
+    }
+  ]
+}

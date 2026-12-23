@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Page</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#fff;color:#222;font:14px/1.4 system-ui;padding:16px}
+.faint{color:#b5b5b5}.tiny{font-size:10px}.cut{width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+button,.btn{font:inherit;padding:6px 12px;border:1px solid #999;border-radius:6px;background:#eee;color:#222;transition:all .9s cubic-bezier(.2,1.8,.4,1)}
+.primary{background:#1b4fd6;color:#fff;border-color:#1b4fd6}.nofocus:focus{outline:none}
+.pulse{width:12px;height:12px;background:#c00;animation:pulse 1.2s infinite}@keyframes pulse{50%{opacity:.2;transform:scale(1.4)}}
+.box{border:1px solid #bbb;padding:16px;min-width:200px}.wide{width:1800px;height:8px;background:#ddd}
+.row{display:flex;gap:4px;margin:8px 0}.tall{height:41px}.short{height:30px}
+[role=dialog]{position:fixed;inset:20% 20%;background:#fff;border:1px solid #333;padding:20px}
+.late{height:0}
+</style>
+</head>
+<body>
+<nav><a href="index.html">Home</a> <a href="other.html">Other</a></nav>
+<div class="late" id="late"></div>
+<div style="font-size:24px">Welcome</div>
+<p class="faint">This faint sentence cannot be read by many people on this white page here.</p>
+<p>This long paragraph explains what this page is for, why it exists, how the parts fit together and what you could do if you wanted to.</p>
+<div class="cut">1,234,567.89 USD total</div>
+<span class="tiny">tiny text</span>
+<div class="row"><button class="primary">Save it</button><button class="primary" onclick="">Ship it</button><button id="ok">OK</button></div>
+<div class="row"><button class="tall" onclick="document.title='x'+Math.random()">Tall one</button><button class="short">Short one</button></div>
+<div class="row"><button onclick="confirm('Are you sure?')">Delete file</button><button>Edit file</button></div>
+<button id="open" onclick="d.hidden=false">Open settings</button>
+<div id="d" role="dialog" hidden><h2>Preferences</h2><button onclick="d.hidden=true">Close</button></div>
+<button aria-label="x"><svg width="12" height="12"><circle cx="6" cy="6" r="5"/></svg></button>
+<button><svg width="12" height="12"><circle cx="6" cy="6" r="5"/></svg></button>
+<button disabled>Send now</button>
+<button class="nofocus" style="border:0;background:none">Quiet</button>
+<div style="cursor:pointer">Looks clickable</div>
+<input placeholder="Your email"> <select><option>Only one</option></select> <label><input type="checkbox"> Disable sound</label>
+<div class="pulse"></div>
+<div class="box"><div class="box"><div class="box">Three boxes</div></div></div>
+<table><tr><td>Apples</td><td>1234</td></tr><tr><td>Pears</td><td>98</td></tr></table>
+<p>Error: undefined is not a function</p><p>Set the API token</p><p>Done 🎉</p>
+<img src="missing.png" width="20" height="20">
+<div class="wide"></div>
+<script>setTimeout(function(){late.style.height='300px'},120);setInterval(function(){},5000)</script>
+</body>
+</html>

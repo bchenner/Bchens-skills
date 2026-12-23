@@ -1,0 +1,20 @@
+# Secrets — never commit API keys
+.sensitive/
+api-keys.env
+*.env
+
+# Scan output
+video-analysis/
+creator-library/
+*.mp4
+*.jpg
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS
+.DS_Store
+Thumbs.db

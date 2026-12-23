@@ -1,0 +1,11 @@
+{
+  "name": "ui-ux-audit",
+  "version": "1.0.0",
+  "description": "Audit every page, control, menu and interaction of a web interface, test each fix, build a working demo, and write its UX and UI standards.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "uxa": "scripts/uxa.mjs" },
+  "scripts": { "test": "node scripts/selftest.mjs" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "axe-core": "^4.10.2", "playwright": "1.58.2" }
+}
