@@ -88,7 +88,7 @@ customElements.define('practice-app', class extends HTMLElement {
     $('back').onclick = () => go(Math.max(0, step - 1));
     $('next').onclick = () => {
       const title = $('title').innerText.trim();
-      if (step === 0) Object.assign(draft, { title, description: $('description').innerText.trim() });
+      if (step === 0) Object.assign(editing || draft, { title, description: $('description').innerText.trim() });
       $('error').textContent = step === 0 && !title ? 'Add a title.' : step === 0 && title.length > 100 ? 'The title is too long.' : step === 0 && !picked('kids') ? 'Tell us whether this video is made for kids.' : '';
       if (!$('error').textContent) go(step + 1);
     };
@@ -107,7 +107,15 @@ customElements.define('practice-app', class extends HTMLElement {
       const cell = (x) => Object.assign(document.createElement('td'), { textContent: x });
       const edit = Object.assign(document.createElement('button'), { textContent: v.visibility[0].toUpperCase() + v.visibility.slice(1), ariaLabel: `Edit visibility: ${v.title}` });
       edit.onclick = () => { editing = v; show('dialog'); show('s-pick', false); show('foot'); show('back', false); go(3); };
-      const vis = cell(''); vis.append(edit);
+      const details = Object.assign(document.createElement('button'), { textContent: 'Edit details', ariaLabel: `Edit details: ${v.title}` });
+      details.onclick = () => {
+        edit.onclick();
+        $('title').textContent = v.title; $('description').textContent = v.description;
+        root.querySelector(`input[name=kids][value=${v.kids}]`).checked = true;
+        if (v.when) { $('schedule').onclick(); [$('date').value, $('time').value] = v.when.split(/ (?=\d+:)/); } else root.querySelector(`input[name=vis][value=${v.visibility}]`).checked = true;
+        go(0);
+      };
+      const vis = cell(''); vis.append(edit, details);
       row.append(cell(v.title), vis, cell(v.when || 'Uploaded today'), cell(`https://youtu.be/${v.id}`));
       return row;
     }).reverse());

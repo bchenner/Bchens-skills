@@ -144,21 +144,24 @@ function open(file, ctx) {
   return { f, plan, site, cap, chan, at, ctx, save() { writeJson(ctx, histFile, hist); writeJson(ctx, f, plan); } };
 }
 const find = (S, id) => S.plan.videos.find((v) => v.id === id) || stop(`no video "${id}" in the plan; there is: ${S.plan.videos.map((v) => v.id).join(', ')}`);
+const digest = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 24);
 const print = (S, file) => { try { return fingerprint(S.at(file)); } catch { return null; } };
 
 /** What the person approves. Any change to it, or to the files, needs a new yes. */
 function approvalHash(S, v) {
   const what = [S.plan.platform, S.plan.channel.toLowerCase(), S.plan.timezone, print(S, v.file), v.title, v.description, v.tags, v.thumbnail ? print(S, v.thumbnail) : null, v.visibility, v.visibility === 'scheduled' ? v.publishAt : null, v.madeForKids, v.aiContent, v.paidPromotion];
-  return createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 24);
+  return digest(what);
 }
 const approved = (S, v) => !!v.approved && v.approved.hash === approvalHash(S, v);
 const passed = (S, v) => v.visibility === 'scheduled' && toUtc(v.publishAt, S.plan.timezone) <= S.ctx.now;
-/** The texts and answers as they are now, to see later what the site does not have yet. */
-const snapshot = (S, v) => ({ title: v.title, description: v.description || '', tags: v.tags || [], thumbnail: v.thumbnail ? print(S, v.thumbnail) : null, ...Object.fromEntries(S.site.questions.map((q) => [q, v[q]])) });
+/** The texts and answers as they are now. */
+const fields = (S, v) => ({ title: v.title, description: v.description || '', tags: v.tags || [], thumbnail: v.thumbnail ? print(S, v.thumbnail) : null, ...Object.fromEntries(S.site.questions.map((q) => [q, v[q]])) });
+/** The same as fingerprints, kept in the plan to see later what the site does not have yet. No text, so an edit of the plan cannot change it by accident. */
+const snapshot = (S, v) => Object.fromEntries(Object.entries(fields(S, v)).map(([k, x]) => [k, digest(x)]));
 /** What must still change on the site for a video that is already there. */
 function pending(S, v) {
-  const set = {}, now = snapshot(S, v), l = v.landed;
-  for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(v.sent[k])) set[k] = k === 'thumbnail' && v.thumbnail ? S.at(v.thumbnail) : now[k];
+  const set = {}, now = fields(S, v), l = v.landed;
+  for (const k of Object.keys(now)) if (digest(now[k]) !== v.sent?.[k]) set[k] = k === 'thumbnail' && v.thumbnail ? S.at(v.thumbnail) : now[k];
   const live = v.visibility === 'scheduled' && (l.visibility === 'public' || (l.visibility === 'scheduled' && passed(S, v)));
   if (live) return set;
   if (v.visibility === 'scheduled' && (l.visibility !== 'scheduled' || l.publishAt !== v.publishAt)) Object.assign(set, { visibility: 'scheduled', publishAt: v.publishAt, timezone: S.plan.timezone });

@@ -108,7 +108,7 @@ function planRules() {
   ok('and the old state is good again', next().action === 'upload', next());
 
   // the person changes a title after the upload
-  edit((p) => { p.videos[0].title = 'Better title'; });
+  mem.set(P, mem.get(P).replaceAll('Video v1', 'Better title')); // a search and replace over the whole file, the way an agent may do it
   ok('a new title for a scheduled video needs a yes', next().action === 'ask' && next().waiting.join() === 'v1', next());
   says('and is no false alarm', go('done', P, 'v1', '--url', url(1), '--visibility', 'scheduled', '--publish-at', '2027-01-30T18:00'), 0);
   go('approve', P, 'v1', '--words', 'yes');

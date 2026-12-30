@@ -48,12 +48,14 @@ Steps:
 
 Closed the window too early? YouTube keeps the video as private on the Content page.
 
-**Change the visibility later:** Content > the video's visibility > choose > save.
+**Change a video that is already there:** Content, then
+- the visibility only: the arrows under "Visibility" on its row, choose, Save. For a new publish time, open the same menu and use Schedule;
+- the title, description, thumbnail, tags or the three answers: click the video's title, change them, Save. The visibility box is on that page too.
 
 ## Check that it landed
 
 1. Content page: the title, the visibility, the date and time, and no restriction or copyright note on the row.
-2. The link opens the right video.
+2. The link opens the right video. Its details page (click the title) has the tags, the thumbnail and the three answers from the plan: the Content page does not show them, and `plan.mjs` cannot see them.
 3. Public or unlisted: open the link signed out (T3 Code: a new tab with `profileId: "incognito"`). It must play. Private and scheduled videos only show for the owner, so the Content page is the proof.
 4. `done` with what you saw. Low quality in the first hour is normal: HD and 4K take longer.
 

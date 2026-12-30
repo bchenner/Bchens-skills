@@ -44,7 +44,7 @@ One a day: `$P spread <plan.json> --start 2027-01-05 --time 18:00 --every 1`. Yo
 `$P check` must say Ready. Then show the person the plan as a table: title, time, visibility, the three answers. Ask everything that is still open in one message.
 
 ### 2. Open the browser
-**T3 Code** (`preview_*` tools): `preview_status`, then `preview_open` on `https://studio.youtube.com` in the default profile, so the sign-in is kept. Ask the person to sign in there and to tell you when they are done.
+**T3 Code** (`preview_*` tools): `preview_status`, then `preview_open` on `https://studio.youtube.com` in the default profile, so the sign-in is kept. If the answer has a `profileWarning`, no T3 Code window took the tab: it runs in a hidden browser without their sign-ins. Ask them to open the T3 Code window, then open the page in a new tab (`reuseExistingTab: false`). When the tab is on their screen, ask them to sign in there and to tell you when they are done.
 
 **No `preview_*` tools, or Google refuses to sign in there:** go down this list.
 1. **Claude in Chrome** (`mcp__claude-in-chrome__*`): it works in their own Chrome, where they are already signed in. Ask them to allow the site. If it has no tool that sets a file, the person picks the video file; you do the rest.
