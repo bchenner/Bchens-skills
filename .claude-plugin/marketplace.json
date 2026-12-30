@@ -95,6 +95,15 @@
       "skills": [
         "./skills/oat-refresh"
       ]
+    },
+    {
+      "name": "youtube-autopost",
+      "description": "Upload finished videos to your YouTube channel through the browser, one or a whole posting plan.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/youtube-autopost"
+      ]
     }
   ]
 }

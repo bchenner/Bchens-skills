@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Practice upload page</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #f4f4f2; color: #222 }
+  .note { background: #22384d; color: #fff; padding: 8px 20px }
+</style>
+<div class="note">Practice page. This is not YouTube. The files you pick stay on this computer.</div>
+<practice-app></practice-app>
+<script>
+// A stand-in with the same stages as a real upload: file picker, details, elements, checks, visibility, content list.
+// Like many real sites it hides its parts in a shadow root, uses editable divs for text, and warns when you leave mid-upload.
+const page = `
+<style>
+  main { max-width: 760px; margin: 20px auto; padding: 0 20px }
+  button { font: inherit; padding: 7px 14px; margin: 4px 6px 4px 0; cursor: pointer }
+  [role=dialog] { background: #fff; border: 1px solid #bbb; padding: 18px 22px; border-radius: 8px }
+  [role=textbox], input[type=text] { border: 1px solid #999; padding: 8px; min-height: 22px; white-space: pre-wrap; display: block; width: 95%; font: inherit }
+  fieldset { border: 0; padding: 0; margin: 14px 0 } legend { font-weight: 600 } label { display: block }
+  .error { color: #a40000 } table { border-collapse: collapse; width: 100% } td, th { border: 1px solid #ccc; padding: 6px 9px; text-align: left }
+  [hidden] { display: none !important }
+</style>
+<main>
+  <p>Channel: <b id="channel">@practice</b></p>
+  <button id="create">Create</button><button id="upload" hidden>Upload videos</button>
+  <section id="content"><h2>Channel content</h2><table><thead><tr><th>Video</th><th>Visibility</th><th>Date</th><th>Link</th></tr></thead><tbody id="rows"></tbody></table></section>
+  <div role="dialog" aria-label="Upload videos" id="dialog" hidden>
+    <div id="s-pick"><h2>Upload videos</h2><p>Your videos will be private until you publish them.</p><button id="pick">Select files</button><input type="file" id="file" accept="video/*" style="display:none"></div>
+    <div id="s-details" hidden><h2>Details</h2>
+      <b>Title (required)</b><div role="textbox" aria-label="Title" contenteditable="true" id="title"></div>
+      <b>Description</b><div role="textbox" aria-label="Description" contenteditable="true" id="description"></div>
+      <p><button id="thumb">Upload file</button> Thumbnail: <span id="thumbname">none</span><input type="file" id="thumbfile" accept="image/*" style="display:none"></p>
+      <fieldset role="radiogroup" aria-label="Audience"><legend>Is this video made for kids? (required)</legend>
+        <label><input type="radio" name="kids" value="yes"> Yes, it's made for kids</label><label><input type="radio" name="kids" value="no"> No, it's not made for kids</label></fieldset>
+      <button id="more">Show more</button>
+      <div id="extra" hidden>
+        <label><input type="checkbox" id="paid"> My video contains paid promotion</label>
+        <fieldset role="radiogroup" aria-label="AI use"><legend>AI use: realistic content made or altered with AI?</legend>
+          <label><input type="radio" name="ai" value="yes"> Yes</label><label><input type="radio" name="ai" value="no"> No</label></fieldset>
+        <label>Tags <input type="text" id="tags" aria-label="Tags" placeholder="Separate with commas"></label>
+      </div></div>
+    <div id="s-elements" hidden><h2>Video elements</h2><p>End screens and cards.</p></div>
+    <div id="s-checks" hidden><h2>Checks</h2><p>Copyright: no issues found.</p></div>
+    <div id="s-visibility" hidden><h2>Visibility</h2>
+      <fieldset role="radiogroup" aria-label="Save or publish">
+        <label><input type="radio" name="vis" value="private"> Private</label><label><input type="radio" name="vis" value="unlisted"> Unlisted</label><label><input type="radio" name="vis" value="public"> Public</label></fieldset>
+      <button id="schedule">Schedule</button>
+      <div id="when" hidden><label>Date <input type="text" id="date" aria-label="Date" value="Jan 1, 2027"></label><label>Time <input type="text" id="time" aria-label="Time" value="12:00 AM"></label><p>Time zone: this channel's time zone</p></div></div>
+    <p id="progress" role="status"></p><p class="error" role="alert" id="error"></p>
+    <p id="foot" hidden>Video link: <a id="link"></a><br><button id="back">Back</button><button id="next">Next</button><button id="save" hidden>Save</button></p>
+  </div>
+  <div role="dialog" aria-label="Done" id="finished" hidden><p id="finishedtext"></p><button id="close">Close</button></div>
+</main>`;
+customElements.define('practice-app', class extends HTMLElement {
+  connectedCallback() {
+    const root = this.attachShadow({ mode: 'open' });
+    root.innerHTML = page;
+    const $ = (id) => root.getElementById(id);
+    const show = (id, on = true) => { $(id).hidden = !on; };
+    const picked = (name) => root.querySelector(`input[name=${name}]:checked`)?.value;
+    const steps = ['s-details', 's-elements', 's-checks', 's-visibility'];
+    let step = 0, percent = 100, scheduled = false, draft = null, editing = null;
+    window.practice = { saved: [] };
+    const go = (n) => { step = n; steps.forEach((s, i) => show(s, i === n)); show('save', n === 3); show('next', n < 3); };
+    const slow = Number(new URLSearchParams(location.search).get('seconds') || 4);
+    $('create').onclick = () => show('upload');
+    $('upload').onclick = () => { show('upload', false); show('dialog'); };
+    $('pick').onclick = () => $('file').click();
+    $('thumb').onclick = () => $('thumbfile').click();
+    $('more').onclick = () => show('extra');
+    $('thumbfile').onchange = (e) => { draft.thumbnail = e.target.files[0]?.name; $('thumbname').textContent = draft.thumbnail; };
+    $('file').onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const head = new Uint8Array(await f.slice(0, 4096).arrayBuffer());
+      const id = Array.from({ length: 11 }, () => 'abcdefghijkmnpqrstuvwxyzABCDEFGH23456789-_'[Math.floor(Math.random() * 42)]).join('');
+      draft = { file: f.name, size: f.size, readable: head.length > 0, id };
+      $('title').textContent = f.name.replace(/\.[^.]+$/, '');
+      $('link').href = $('link').textContent = `https://youtu.be/${id}`;
+      show('s-pick', false); show('foot'); go(0);
+      percent = 0;
+      const t = setInterval(() => { percent = Math.min(100, percent + 10); $('progress').textContent = percent < 100 ? `Uploading ${percent}%` : 'Upload complete. Processing will begin shortly'; if (percent === 100) clearInterval(t); }, slow * 100);
+    };
+    window.addEventListener('beforeunload', (e) => { if (percent < 100) e.preventDefault(); });
+    $('schedule').onclick = () => { scheduled = true; show('when'); root.querySelectorAll('input[name=vis]').forEach((r) => { r.checked = false; }); };
+    root.querySelectorAll('input[name=vis]').forEach((r) => { r.onchange = () => { scheduled = false; show('when', false); }; });
+    $('back').onclick = () => go(Math.max(0, step - 1));
+    $('next').onclick = () => {
+      const title = $('title').innerText.trim();
+      if (step === 0) Object.assign(draft, { title, description: $('description').innerText.trim() });
+      $('error').textContent = step === 0 && !title ? 'Add a title.' : step === 0 && title.length > 100 ? 'The title is too long.' : step === 0 && !picked('kids') ? 'Tell us whether this video is made for kids.' : '';
+      if (!$('error').textContent) go(step + 1);
+    };
+    $('save').onclick = () => {
+      const visibility = scheduled ? 'scheduled' : picked('vis');
+      if (!visibility) { $('error').textContent = 'Choose a visibility.'; return; }
+      const when = scheduled ? `${$('date').value} ${$('time').value}` : null;
+      const v = editing ? Object.assign(editing, { visibility, when }) : { ...draft, kids: picked('kids'), ai: picked('ai') ?? null, paid: $('paid').checked, tags: $('tags').value.split(',').map((x) => x.trim()).filter(Boolean), visibility, when, percentWhenSaved: percent };
+      if (!editing) window.practice.saved.push(v);
+      list();
+      show('dialog', false); show('finished');
+      $('finishedtext').textContent = `${v.title}: ${visibility}. https://youtu.be/${v.id}`;
+    };
+    const list = () => $('rows').replaceChildren(...window.practice.saved.map((v) => {
+      const row = document.createElement('tr');
+      const cell = (x) => Object.assign(document.createElement('td'), { textContent: x });
+      const edit = Object.assign(document.createElement('button'), { textContent: v.visibility[0].toUpperCase() + v.visibility.slice(1), ariaLabel: `Edit visibility: ${v.title}` });
+      edit.onclick = () => { editing = v; show('dialog'); show('s-pick', false); show('foot'); show('back', false); go(3); };
+      const vis = cell(''); vis.append(edit);
+      row.append(cell(v.title), vis, cell(v.when || 'Uploaded today'), cell(`https://youtu.be/${v.id}`));
+      return row;
+    }).reverse());
+    $('close').onclick = () => {
+      editing = null; show('back');
+      show('finished', false); show('s-pick'); show('foot', false); show('extra', false); show('when', false); steps.forEach((s) => show(s, false));
+      for (const x of ['title', 'description', 'progress']) $(x).textContent = '';
+      root.querySelectorAll('input').forEach((i) => { if (/radio|checkbox/.test(i.type)) i.checked = false; else if (i.type === 'file' || i.id === 'tags') i.value = ''; });
+      $('thumbname').textContent = 'none'; scheduled = false;
+    };
+  }
+});
+</script>
+</html>
