@@ -12,7 +12,7 @@ Input: `$ARGUMENTS`. You get finished video files. You give back a link for each
 
 ## Rules
 
-- **The person signs in.** Open the page and let them do it. Never ask for, type, read or store a password or a code. Do not read or screenshot a sign-in page while they use it.
+- **The person signs in.** Open the page and let them do it, also when Google asks "Verify it's you". Never ask for, type, read or store a password or a code. Do not read or screenshot a sign-in page while they use it.
 - **The first upload on a channel is private**, and the person looks at it. **Nothing goes public, unlisted or scheduled without their yes.** After the first check, one yes can cover the whole plan. Only run `channel-ok` and `approve` after the person said so in this chat, and pass their words.
 - **Honest answers.** "Made for kids", "AI use" and "paid promotion" are the person's legal statements. Answer from what you know about the video, show the answers, and ask when you are not sure. Never pick an answer because it looks better.
 - **No tricks.** No hiding that an agent is working, no fake delays, no changed browser identity, no second account to get past a limit. A block, a captcha or a limit means stop and tell the person.
@@ -51,7 +51,7 @@ One a day: `$P spread <plan.json> --start 2027-01-05 --time 18:00 --every 1`. Yo
 2. **Another browser tool** with a visible window they can sign in to.
 3. **No browser tool:** give them the output of `$P next` as a sheet to paste, and check the link they send back.
 
-Then check the channel. The name and handle in Studio must be the plan's `channel`. Another channel: stop and ask.
+**Then check the channel.** One sign-in can hold several, and Studio opens on the last one used. Studio shows only the name, so compare the ID: `UC…` in Studio's address, and in `link[rel=canonical]` on `youtube.com/@handle`. Not the same: open `youtube.com/channel_switcher`. If the plan's handle is in that list, choose it, open Studio on that ID and compare again. If it is not, stop and ask. Tell them if you switched.
 
 ### 3. Loop on `next`
 Run `$P next <plan.json>`, do what `action` says, run it again.

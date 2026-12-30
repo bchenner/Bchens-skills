@@ -2,7 +2,7 @@
 
 Read from YouTube's own pages on 2026-12-31 (links at the end). YouTube changes its pages and rules often: when the screen says something else, the screen wins, and when a rule matters, open the link.
 
-**Not yet run on a real channel.** The browser steps were tested on this skill's practice page and up to Google's sign-in page. Button names below come from YouTube's Help, and Studio may show others, or another language. Work by what a control does.
+**Run on a real channel once** (2026-12-31, Studio in English, T3 Code's browser, already signed in): one short private video with a thumbnail, a tag and the three answers. Not run there yet: scheduled, unlisted, public, changing a video that is already up, a big file. Those names come from YouTube's Help. Studio may show others, or another language: work by what a control does.
 
 ## The three questions
 
@@ -25,25 +25,35 @@ Most realistic video from PatchWork is a Yes. The label alone does not limit the
 
 ## Upload
 
-What worked with T3 Code's tools on the practice page:
+Locators that worked in Studio with T3 Code's `preview_act` (the practice page has the same ones):
 
-- **Files:** `preview_act` `upload` with the locator of the file input, for example `input[type=file]`. It works when the input is hidden, and 300 MB went through at once. More than one input on the page: narrow it with `[accept*="video"]` or `[accept*="image"]`. If a click opens a picker instead, `preview_status` shows it and `upload` with only `paths` answers it.
-- **Text:** `type` with `clear: true`. YouTube fills the title with the file name.
-- **Yes and No:** the word appears in more than one question. Take the exact `aria-ref` from a new snapshot, or stay inside the question: `role=radiogroup[name="AI use"] >> role=radio[name="Yes"]`. Then look at the picture.
-- **Waiting:** `preview_wait_for` with `locator: "text=…"`. Its `text` option does not see into parts of the page that sites like this build with shadow roots.
-- **Reading back:** a snapshot can leave out text in editable boxes. Use a snapshot with the image.
+| Field | Locator |
+|---|---|
+| Video file (`upload`) | `input[type=file][name="Filedata"]` |
+| Title, description (`type`, `clear: true`) | `role=textbox[name=/^Add a title/]`, `role=textbox[name=/^Tell viewers/]` |
+| Thumbnail (`upload`) | `input#file-loader` |
+| Made for kids | `role=radio[name=/^No, it's not made for kids/]` or `/^Yes, it's made for kids/` |
+| Show more | `role=button[name="Show advanced settings"]` |
+| Paid promotion | `role=radio[name=/^No, my video .* paid promotion/]` or `/^Yes, my video .* paid promotion/` |
+| AI use | `role=radio[name=/^No, AI/]` or `/^Yes, AI/` |
+| Tags (`type`, a comma after each) | `input[aria-label="Tags"]` |
+| Visibility | `role=radio[name="Private"]`, `"Unlisted"`, `"Public"` |
+
+- **Files:** `upload` works although the inputs are hidden. If a click opens a picker instead, `preview_status` shows it and `upload` with only `paths` answers it.
+- **Reading:** the element list of a snapshot stops after about 10,000 characters, and Studio's upload window comes after that. Use the locators, a snapshot with the image, and `preview_evaluate` on `ytcp-uploads-dialog` to read the text and which `[role=radio]` has `aria-checked="true"`.
+- **Waiting:** `preview_wait_for` with a `locator`. Its `text` option does not see into shadow roots. In a background tab Studio needs up to a minute to load, and a click or snapshot can time out until then. Look whether the click did something before you repeat it.
 
 Steps:
 
-1. **CREATE > Upload videos**, then set the file. One file at a time, although Studio takes 15.
-2. **Details:** title, description, thumbnail (needs phone verification), audience (made for kids). **Show more:** paid promotion, AI use (Help also calls it "Altered content"), tags. Do not use "Reuse details": it copies old answers.
+1. **Upload videos** (on the dashboard, or under **Create**), then set the file. One file at a time, although Studio takes 15. The video exists from this moment, as private, and the window shows its link.
+2. **Details:** title, description, thumbnail (needs phone verification), audience (made for kids). **Show more:** paid promotion, AI use (Help also calls it "Altered content"), tags. Studio picks no answer for any of the three questions: give all three yourself. "Publish to subscriptions feed and notify subscribers" is on: leave it, or ask when they post many videos. Do not use "Reuse details": it copies old answers.
 3. **Look at a picture of the page** and compare every field with the plan, above all the three answers.
 4. **Next** through video elements and checks. A copyright finding: leave the video private, stop, and tell the person what it says.
-5. **Visibility.** Choose it yourself every time: for adults YouTube's default is **public**.
+5. **Visibility.** Choose it yourself every time, and read back which one is chosen before you save. Help says the default for adults is **public**; in our run none was chosen.
    - Private, unlisted or public: Save or publish.
    - Scheduled: the Schedule card, then date, time and time zone. Read the zone on the page and compare it with the plan's `timezone`. If the exact time is not accepted, do not round it: ask.
    - Premiere stays off unless they asked for it.
-6. Copy the video link. Save.
+6. Note the video link. Save. For a private video Studio says "This video is only visible to you".
 7. **Stay on the page until the upload itself has finished** (processing may go on). Leaving early breaks it. For a big file, look every few minutes.
 
 Closed the window too early? YouTube keeps the video as private on the Content page.
@@ -54,9 +64,9 @@ Closed the window too early? YouTube keeps the video as private on the Content p
 
 ## Check that it landed
 
-1. Content page: the title, the visibility, the date and time, and no restriction or copyright note on the row.
-2. The link opens the right video. Its details page (click the title) has the tags, the thumbnail and the three answers from the plan: the Content page does not show them, and `plan.mjs` cannot see them.
-3. Public or unlisted: open the link signed out (T3 Code: a new tab with `profileId: "incognito"`). It must play. Private and scheduled videos only show for the owner, so the Content page is the proof.
+1. Content page (`/channel/<id>/videos/upload`): the title, the visibility, the date and time, and no restriction or copyright note on the row.
+2. The link opens the right video. Its details page (click the title, or `/video/<id>/edit`) has the tags, the thumbnail and the three answers from the plan: the Content page does not show them, and `plan.mjs` cannot see them.
+3. Public or unlisted: open the link signed out (T3 Code: a new tab with `profileId: "incognito"`). It must play. A private one must say "Private video" there. Private and scheduled videos only show for the owner, so the Content page is the proof.
 4. `done` with what you saw. Low quality in the first hour is normal: HD and 4K take longer.
 
 ## When it goes wrong
@@ -64,6 +74,8 @@ Closed the window too early? YouTube keeps the video as private on the Content p
 | You see | Do |
 |---|---|
 | Google does not let them sign in ("browser or app may not be secure") | Google can refuse browsers inside another app or under automation. Do not work around it. Use the next browser on the list in SKILL.md |
+| "Verify it's you" over Studio | Google wants the person to confirm. They finish it in the tab that Google opens. Never read that tab or repeat its address: it can hold a one-time token. The first window may stay blocked: open Studio in a new tab |
+| Another channel than the plan's | One sign-in can hold several. See step 2 in SKILL.md |
 | Signed out in the middle | Ask them to sign in again, then `next` |
 | Daily upload limit | Stop. Wait 24 hours, or the person verifies their identity for a higher limit. Never use a second channel to get around it |
 | Daily custom thumbnail limit | Upload without it, say so, add it after 24 hours |

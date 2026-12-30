@@ -36,8 +36,8 @@ The agent asks what it cannot know: is it made for kids, does it have realistic 
 |---|---|
 | Plan, approvals, limits, time zones, no double uploads | Tested (`node scripts/selftest.mjs`) |
 | The whole loop in T3 Code's browser, on the practice page | Tested, Windows |
-| YouTube Studio opens in T3 Code's browser up to the sign-in | Tested |
-| Signing in and uploading on a real channel | **Not tested yet** |
+| One private upload on a real channel in T3 Code's browser: title, description, thumbnail, tag, the three answers, and the check afterwards | Tested once, 2026-12-31, already signed in |
+| Scheduled and public videos, changing a video that is up, and big files on a real channel | **Not tested yet** |
 | Claude in Chrome | **Not tested yet** |
 
 Try it without an account: ask the agent to do a practice run.
