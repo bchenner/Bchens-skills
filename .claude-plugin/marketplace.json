@@ -70,6 +70,24 @@
       ]
     },
     {
+      "name": "youtube-script-writer",
+      "description": "Write the narration for a long YouTube story, from niche research to a reviewed script.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/youtube-script-writer"
+      ]
+    },
+    {
+      "name": "youtube-thumbnail-maker",
+      "description": "Make three different YouTube thumbnails for an A/B test, checked at phone size.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/youtube-thumbnail-maker"
+      ]
+    },
+    {
       "name": "creator-scanner",
       "description": "Break down a TikTok or Instagram creator's most viral videos.",
       "source": "./",
