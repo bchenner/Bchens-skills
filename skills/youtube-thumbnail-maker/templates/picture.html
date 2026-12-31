@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Thumbnail</title>
+<style>
+  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: #000; }
+  svg { position: absolute; inset: 0; display: block; }
+  .word { font-family: Impact, "Arial Black", sans-serif; letter-spacing: 1px; fill: #fff; stroke: #0a0a0a; stroke-width: 14px; paint-order: stroke; stroke-linejoin: round; }
+  .accent { fill: #ffd21f; }
+</style>
+</head>
+<body>
+<!-- The idea: what the viewer sees, and what it makes them ask. -->
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="wide" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="30"/></filter>
+    <filter id="narrow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+    <radialGradient id="edge" cx="50%" cy="48%" r="75%"><stop offset=".65" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></radialGradient>
+  </defs>
+
+  <!-- The crop: scale up, then move. Everything inside uses the picture's own 1280 x 720 places. -->
+  <g transform="scale(1.1) translate(-40 -30)">
+    <image href="hero-1.png" width="1280" height="720" preserveAspectRatio="xMidYMid slice"/>
+    <!-- fixes from references/picture.md go here: lift, enlarge, recolor -->
+  </g>
+  <rect width="1280" height="720" fill="url(#edge)"/>
+
+  <!-- A soft dark patch under the words, then two short lines in the corner away from the subject. -->
+  <ellipse cx="240" cy="590" rx="330" ry="120" fill="#000" opacity=".55" filter="url(#wide)"/>
+  <text class="word" x="40" y="550" font-size="145">FIRST</text>
+  <text class="word accent" x="40" y="690" font-size="145">SECOND</text>
+</svg>
+</body>
+</html>

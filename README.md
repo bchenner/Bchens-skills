@@ -11,6 +11,8 @@ Skills for Claude Code and other agents that read `SKILL.md`.
 | [ui-ux-audit](skills/ui-ux-audit) | Audit every page and control of a web app, then write and enforce its UX standard. |
 | [book-to-framework](skills/book-to-framework) | Turn books into tested rules and checklists for a project. |
 | [tutorial-to-curriculum](skills/tutorial-to-curriculum) | Turn a YouTube tutorial or playlist into a training manual with tests. |
+| [youtube-script-writer](skills/youtube-script-writer) | Write the narration for a long YouTube story, from niche research to a reviewed script. |
+| [youtube-thumbnail-maker](skills/youtube-thumbnail-maker) | Make three different YouTube thumbnails for an A/B test, checked at phone size. |
 | [creator-scanner](skills/creator-scanner) | Break down a TikTok or Instagram creator's most viral videos. |
 | [gsheets](skills/gsheets) | Read, write and format Google Sheets with a service account. |
 | [oat-refresh](skills/oat-refresh) | Sync a TikTok creator roster sheet into a dashboard and scrape new videos. |
