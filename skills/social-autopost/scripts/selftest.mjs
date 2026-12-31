@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Tests the posting plan with made-up files in a temp folder. No browser, no network, no real history.
 // node selftest.mjs        everything
-// node selftest.mjs plan   the rules only (under a second)
+// node selftest.mjs plan   the rules, on YouTube (under a second)
+// node selftest.mjs sites  what is different on TikTok, Instagram and Facebook (under a second)
 // node selftest.mjs real   the command line and ffprobe only
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -40,7 +41,7 @@ function planRules() {
   says('an object method is not a command', go('constructor'), 2, 'Usage');
   says('a bad channel is refused', go('new', P, a, '--channel', 'mychannel'), 2, '@handle');
   ok('a refused plan is not written', !mem.has(P));
-  says('an unbuilt platform is refused', go('new', P, a, '--channel', '@me_x', '--platform', 'tiktok'), 2, 'not built');
+  says('an unbuilt platform is refused', go('new', P, a, '--channel', '@me_x', '--platform', 'constructor'), 2, 'not built', 'tiktok, instagram, facebook');
   says('new', go('new', P, a, b, c, '--channel', '@Me_x', '--timezone', 'America/New_York'), 0, '3 video(s)');
   says('new never overwrites a plan', go('new', P, a, '--channel', '@me_x'), 2, 'already there');
   says('empty answers are found', go('check', P), 1, 'no title', '"made for kids" has no answer', '"AI use"', '"paid promotion"');
@@ -159,6 +160,115 @@ function planRules() {
 
 }
 
+// TikTok, Instagram, Facebook: the same rules, with another first step, other limits and links that come later
+function siteRules() {
+  shape = { seconds: 60, width: 1080, height: 1920 };
+  const a = file('sa.mp4', 'saa'), b = file('sb.mp4', 'sbb'), wmv = file('sc.wmv', 'scc');
+  const fill = (v) => Object.assign(v, { caption: `Caption ${v.id}`, aiContent: true, aiReason: 'AI people that look real', paidPromotion: false, ...('ownBrand' in v && { ownBrand: false }) });
+  const make = (name, platform, channel, files = [a, b]) => { const p = path.join(T, name); says(`${platform}: new`, go('new', p, ...files, '--platform', platform, '--channel', channel, '--timezone', 'UTC'), 0); return p; };
+  const one = (p, label, change, code, ...has) => { const keep = mem.get(p); edit((x) => change(x.videos[0], x), p); says(label, go('check', p), code, ...has); mem.set(p, keep); };
+  const plan = (p) => JSON.parse(mem.get(p));
+
+  // TikTok
+  const K = make('k.json', 'tiktok', '@My.Name');
+  ok('tiktok: a plan has a caption and no title', plan(K).videos[0].caption === '' && !('title' in plan(K).videos[0]) && !('madeForKids' in plan(K).videos[0]) && plan(K).videos[0].visibility === 'private', plan(K));
+  says('tiktok: empty answers are found', go('check', K), 1, '"AI use"', '"paid promotion"', '"your brand"', 'no caption');
+  edit((p) => p.videos.forEach(fill), K);
+  says('tiktok: a filled plan is ready', go('check', K), 0, 'Ready.', 'TikTok picks a frame');
+  one(K, 'tiktok: a very long caption', (v) => { v.caption = 'x'.repeat(4001); }, 1, '4001');
+  one(K, 'tiktok: a long caption is a note', (v) => { v.caption = 'x'.repeat(2300); }, 0, '2200');
+  one(K, 'tiktok: branded content cannot be the private first post', (v) => { v.paidPromotion = true; v.visibility = 'public'; }, 1, 'Only you');
+  one(K, 'tiktok: too soon', (v) => { v.visibility = 'scheduled'; v.publishAt = '2027-01-04T15:10'; }, 1, '15 minutes');
+  one(K, 'tiktok: unlisted does not exist there', (v) => { v.visibility = 'unlisted'; }, 1, 'visibility must be');
+  shape = { seconds: 3700, width: 1920, height: 1080 };
+  one(K, 'tiktok: too long, and wide', () => {}, 1, 'over 60 minutes', 'not vertical');
+  shape = { seconds: 60, width: 1080, height: 1920 };
+  go('spread', K, '--start', '2027-01-10', '--time', '18:00', '--every', '40');
+  says('tiktok: a time after the window is a note', go('check', K), 0, '30 days ahead at most', '2027-01-20 18:00');
+  ok('tiktok: the first one is private', next(K).uploadAs === 'private' && next(K).caption === 'Caption v1' && !('title' in next(K)), next(K));
+  go('start', K, 'v1');
+  says('tiktok: the link of another account is refused', go('done', K, 'v1', '--url', 'https://www.tiktok.com/@other/video/7512345678901234567', '--visibility', 'private'), 2, '@My.Name');
+  says('tiktok: done', go('done', K, 'v1', '--url', 'https://www.tiktok.com/@my.name/video/7512345678901234567?lang=en', '--visibility', 'private'), 0, 'https://www.tiktok.com/@My.Name/video/7512345678901234567');
+  go('channel-ok', K, '--words', 'fine');
+  ok('tiktok: the yes covers the second upload of the first video', next(K).action === 'ask' && next(K).deleteAndUploadAgain.join() === 'v1' && next(K).waiting.join() === 'v1,v2', next(K));
+  go('approve', K, '--words', 'yes');
+  ok('tiktok: a private copy cannot be scheduled, so it is replaced', next(K).action === 'replace' && next(K).id === 'v1', next(K));
+  says('tiktok: after the delete', go('removed', K, 'v1'), 0);
+  ok('tiktok: it goes up scheduled without a new yes', next(K).action === 'upload' && next(K).id === 'v1' && next(K).uploadAs === 'scheduled', next(K));
+  go('start', K, 'v1');
+  says('tiktok: scheduled has no link yet', go('done', K, 'v1', '--visibility', 'scheduled', '--publish-at', '2027-01-10T18:00'), 0, 'no public link yet');
+  ok('tiktok: the next one waits for the window', next(K).action === 'wait' && next(K).until === '2027-01-20T18:00:00.000Z', next(K));
+  const before = now; now = Date.parse('2027-01-10T19:00:00Z');
+  ok('tiktok: published videos are looked at first', next(K).action === 'check-public' && next(K).videos[0].id === 'v1', next(K));
+  says('tiktok: public needs the link', go('done', K, 'v1', '--visibility', 'public'), 2, '--url');
+  says('tiktok: public with its link', go('done', K, 'v1', '--visibility', 'public', '--url', 'https://www.tiktok.com/@my.name/video/7512345678901234999'), 0);
+  now = Date.parse('2027-01-21T00:00:00Z');
+  ok('tiktok: in the window it goes on', next(K).action === 'upload' && next(K).id === 'v2' && next(K).uploadAs === 'scheduled', next(K));
+  now = before;
+
+  // Instagram
+  const I = make('i.json', 'instagram', '@my_name');
+  edit((p) => p.videos.forEach((v) => { fill(v).visibility = 'public'; }), I);
+  says('instagram: a filled plan is ready', go('check', I), 0, 'Ready.');
+  one(I, 'instagram: hashtags', (v) => { v.caption = '#a #b #c #d #e #f'; }, 0, '6 hashtags', 'to 5');
+  one(I, 'instagram: far too many hashtags', (v) => { v.caption = Array.from({ length: 31 }, (_, i) => `#t${i}`).join(' '); }, 1, '31 hashtags');
+  one(I, 'instagram: a long caption', (v) => { v.caption = 'x'.repeat(2201); }, 1, '2201');
+  one(I, 'instagram: a file type it does not take', (v) => { v.file = wmv; }, 1, 'MP4 or MOV');
+  one(I, 'instagram: the paid label may need the app', (v) => { v.paidPromotion = true; }, 0, 'paid partnership label');
+  one(I, 'instagram: there is no private post', (v) => { v.visibility = 'private'; }, 1, 'draft, scheduled, public');
+  shape = { seconds: 200, width: 1080, height: 1920 };
+  one(I, 'instagram: over 3 minutes', () => {}, 0, 'does not recommend');
+  shape = { seconds: 60, width: 1080, height: 1920 };
+  ok('instagram: the first one is a draft', next(I).uploadAs === 'draft' && /draft now/.test(next(I).why), next(I));
+  says('instagram: approve waits for the draft', go('approve', I, '--words', 'yes'), 2, 'as a draft');
+  go('start', I, 'v1');
+  says('instagram: public by mistake is caught', go('done', I, 'v1', '--url', 'https://www.instagram.com/reel/DAbc_123-x/', '--visibility', 'public'), 1, 'only "draft" was allowed', 'whether to delete it');
+  ok('instagram: and blocks the plan', next(I).action === 'fix', next(I));
+  says('instagram: deleted', go('removed', I, 'v1'), 0);
+  go('start', I, 'v1');
+  says('instagram: a draft needs no link', go('done', I, 'v1', '--visibility', 'draft'), 0, 'no public link yet');
+  ok('instagram: the person looks at the draft', next(I).action === 'ask' && /a draft, so nothing is public/.test(next(I).tell) && next(I).title === 'Caption v1', next(I));
+  go('channel-ok', I, '--words', 'good'); go('approve', I, 'v1', '--words', 'yes, post it');
+  ok('instagram: then the draft goes out', next(I).action === 'change' && next(I).set.visibility === 'public', next(I));
+  says('instagram: public needs the link', go('done', I, 'v1', '--visibility', 'public'), 2, '--url');
+  says('instagram: a link with the name in it', go('done', I, 'v1', '--visibility', 'public', '--url', 'https://www.instagram.com/my_name/reel/DAbc_123-x/?hl=en'), 0, 'https://www.instagram.com/reel/DAbc_123-x/');
+  const I2 = make('i2.json', 'instagram', '@my_name', [a]);
+  edit((p) => p.videos.forEach(fill), I2);
+  says('instagram: the same file again is refused', go('check', I2), 1, 'already on the channel');
+
+  // Facebook
+  const F = make('f.json', 'facebook', '100123456789', [a]);
+  edit((p) => p.videos.forEach(fill), F);
+  shape = { seconds: 2, width: 1920, height: 1080 };
+  one(F, 'facebook: under 3 seconds', () => {}, 1, 'under 3 seconds');
+  shape = { seconds: 5000, width: 1920, height: 1080 };
+  one(F, 'facebook: any length and shape', () => {}, 0, 'Ready.');
+  shape = { seconds: 60, width: 1080, height: 1920 };
+  edit((p) => { Object.assign(p.videos[0], { visibility: 'scheduled', publishAt: '2027-01-08T18:00' }); }, F);
+  go('start', F, 'v1'); go('done', F, 'v1', '--visibility', 'draft'); go('channel-ok', F, '--words', 'ok'); go('approve', F, '--words', 'ok');
+  ok('facebook: a draft can be scheduled', next(F).action === 'change' && next(F).set.publishAt === '2027-01-08T18:00', next(F));
+  says('facebook: a wrong time is caught', go('done', F, 'v1', '--visibility', 'scheduled', '--publish-at', '2027-01-08T06:00'), 1, 'WRONG TIME');
+  says('facebook: scheduled', go('done', F, 'v1', '--visibility', 'scheduled', '--publish-at', '2027-01-08T18:00'), 0);
+  ok('facebook: finished for now', next(F).action === 'finished', next(F));
+  for (const [label, link, good] of [['a reel link', 'https://www.facebook.com/reel/1234567890123', true], ['a video link', 'https://www.facebook.com/my.page/videos/1234567890123/', true], ['a watch link', 'https://www.facebook.com/watch/?v=1234567890123', true], ['a look-alike site', 'https://facebook.com.evil.example/reel/1234567890123', false], ['a share link without a number', 'https://www.facebook.com/share/r/AbC123/', false]]) {
+    const keep = [mem.get(F), mem.get(path.join(home, 'history.json'))];
+    now = Date.parse('2027-01-08T19:00:00Z');
+    says(`facebook: ${label}`, go('done', F, 'v1', '--visibility', 'public', '--url', link), good ? 0 : 2, good ? 'https://www.facebook.com/reel/1234567890123' : '--url');
+    now = before; mem.set(F, keep[0]); mem.set(path.join(home, 'history.json'), keep[1]);
+  }
+
+  // the same videos on another platform
+  const Y = path.join(T, 'y.json'), C = path.join(T, 'copy.json');
+  go('new', Y, a, b, '--channel', '@me_y', '--timezone', 'UTC');
+  edit((p) => { ready(p.videos[0]); ready(p.videos[1]).aiContent = false; Object.assign(p.videos[0], { visibility: 'scheduled', publishAt: '2027-01-09T18:00' }); p.videos[1].visibility = 'unlisted'; }, Y);
+  says('copy to another platform', go('copy', Y, C, '--platform', 'tiktok', '--channel', '@me_y'), 0, 'Nothing is approved');
+  const [c1, c2] = plan(C).videos;
+  ok('copy keeps the text, the time and a yes', c1.caption === 'Video v1\n\nText' && c1.publishAt === '2027-01-09T18:00' && c1.aiContent === true && !!c1.aiReason, c1);
+  ok('copy asks a no again, and starts safe', c2.aiContent === null && c2.visibility === 'private' && c2.ownBrand === null, c2);
+  says('copy never overwrites', go('copy', Y, C, '--platform', 'tiktok', '--channel', '@me_y'), 2, 'already there');
+  says('status of several plans', go('status', Y, C), 0, '@me_y (youtube)', '@me_y (tiktok)', 'own brand: ?', 'kids: no');
+}
+
 // the real command line once, then the real ffprobe when ffmpeg is there
 function realTools() {
   const a = file('real.mp4', 'aaa'), L = path.join(T, 'line.json');
@@ -182,8 +292,10 @@ function realTools() {
 }
 
 try {
-  if (part !== 'real') planRules();
-  if (part !== 'plan') realTools();
+  if (part === 'all' || part === 'plan') planRules();
+  now = Date.parse('2027-01-04T15:00:00Z');
+  if (part === 'all' || part === 'sites') siteRules();
+  if (part === 'all' || part === 'real') realTools();
 } finally { fs.rmSync(T, { recursive: true, force: true }); }
 
 console.log(failed ? `${failed} failed, ${passedN} passed` : `All ${passedN} checks passed (${part}, ${((Date.now() - t0) / 1000).toFixed(1)} s)`);

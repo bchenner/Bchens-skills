@@ -12,34 +12,137 @@ const DAY = 864e5;
 const GB = 1024 ** 3;
 const HELP = `Usage: node plan.mjs <command> <plan.json> [...]
 
-  new <plan> --channel @handle [--timezone Area/City] <video files...>
+  new <plan> --channel @handle [--platform youtube|tiktok|instagram|facebook] [--timezone Area/City] <video files...>
+  copy <plan> <new plan> --platform <name> --channel @handle   the same videos for another platform
   spread <plan> --start 2027-01-05 --time 18:00 [--every 1]   schedule the videos in order, every N days
   check <plan>                        what is missing or wrong
   next <plan>                         the one thing to do now, as JSON
   start <plan> <id>                   just before the upload
-  done <plan> <id> --url <link> --visibility <what the site shows> [--publish-at 2027-01-05T18:00]
+  done <plan> <id> --visibility <what the site shows> [--url <link>] [--publish-at 2027-01-05T18:00]
   fail <plan> <id> --why "..."        only after you looked and the video is not on the channel
-  removed <plan> <id>                 the person deleted it on the site; it can be uploaded again
-  channel-ok <plan> --words "..."     the person looked at the first private upload and it is right
+  removed <plan> <id>                 it was deleted on the site; it can be uploaded again
+  channel-ok <plan> --words "..."     the person looked at the first private or draft upload and it is right
   approve <plan> [ids...] --words "..."   the person approved these videos (all by default)
-  status <plan>                       every video, with its link`;
+  status <plan> [more plans...]       every video, with its link`;
 
 class Stop extends Error {}
 const stop = (m) => { throw new Stop(m); };
 
 // ---------- platforms: add one entry here and one guide in platforms/ ----------
+// first: where the first upload on a channel goes, so that nobody else sees it.
+// noLink: states in which the site shows no public link yet.
+// window: how far ahead the site can schedule, in ms.
+const MINUTE = 6e4;
+const handleLink = (re) => (url, plan) => { const m = re.exec(url) || []; return m[1]?.toLowerCase() === plan.channel.slice(1).toLowerCase() ? m[2] : undefined; };
 const PLATFORMS = {
   youtube: {
+    name: 'YouTube',
     guide: 'platforms/youtube.md',
     channel: /^(@[^\s@]{3,30}|UC[\w-]{22})$/,
     channelHint: 'an @handle or a UC... channel ID',
+    text: ['title', 'description', 'tags'],
     visibilities: ['private', 'unlisted', 'scheduled', 'public'],
+    first: 'private', noLink: [], undo: 'Set it to private on the site now',
     videoId: (url) => (/^https:\/\/(?:youtu\.be\/|(?:www\.|m\.)?youtube\.com\/(?:watch\?v=|shorts\/)|studio\.youtube\.com\/video\/)([\w-]{11})(?=$|[?&/#])/.exec(url) || [])[1],
     link: (id) => `https://youtu.be/${id}`,
     questions: ['madeForKids', 'aiContent', 'paidPromotion'],
     check: checkYouTube,
   },
+  tiktok: {
+    name: 'TikTok',
+    guide: 'platforms/tiktok.md',
+    channel: /^@[\w.]{2,24}$/,
+    channelHint: 'the @username',
+    text: ['caption'],
+    visibilities: ['private', 'friends', 'scheduled', 'public'],
+    first: 'private', noLink: ['private', 'scheduled'], undo: 'Set it to "Only you" on the site now',
+    onlyNewCanBeScheduled: true,
+    window: { min: 15 * MINUTE, max: 30 * DAY },
+    videoId: handleLink(/^https:\/\/(?:www\.|m\.)?tiktok\.com\/@([\w.]+)\/video\/(\d{15,21})(?=$|[?/#])/),
+    link: (id, plan) => `https://www.tiktok.com/${plan.channel}/video/${id}`,
+    questions: ['aiContent', 'paidPromotion', 'ownBrand'],
+    check: checkTikTok,
+  },
+  instagram: {
+    name: 'Instagram',
+    guide: 'platforms/meta.md',
+    channel: /^@[\w.]{1,30}$/,
+    channelHint: 'the @username',
+    text: ['caption'],
+    visibilities: ['draft', 'scheduled', 'public'],
+    first: 'draft', noLink: ['draft', 'scheduled'], undo: 'Ask the person now whether to delete it: a post that is out cannot go back to draft',
+    window: { min: 20 * MINUTE, max: 29 * DAY },
+    videoId: (url) => (/^https:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(?:reel|p)\/([\w-]{5,30})(?=$|[?/#])/.exec(url) || [])[1],
+    link: (id) => `https://www.instagram.com/reel/${id}/`,
+    questions: ['aiContent', 'paidPromotion'],
+    check: checkInstagram,
+  },
+  facebook: {
+    name: 'Facebook',
+    guide: 'platforms/meta.md',
+    channel: /^(@[\w.]{3,50}|\d{5,20})$/,
+    channelHint: 'the @username or the number of a Page',
+    text: ['caption'],
+    visibilities: ['draft', 'scheduled', 'public'],
+    first: 'draft', noLink: ['draft', 'scheduled'], undo: 'Ask the person now whether to delete it: a post that is out cannot go back to draft',
+    window: { min: 20 * MINUTE, max: 29 * DAY },
+    videoId: (url) => (/^https:\/\/(?:www\.|m\.|web\.)?facebook\.com\/(?:reel\/|watch\/?\?v=|[\w.]+\/videos\/(?:[\w.-]+\/)?)(\d{8,20})(?=$|[?&/#])/.exec(url) || [])[1],
+    link: (id) => `https://www.facebook.com/reel/${id}`,
+    questions: ['aiContent', 'paidPromotion'],
+    check: checkFacebook,
+  },
 };
+const siteOf = (name) => (Object.hasOwn(PLATFORMS, name ?? '') ? PLATFORMS[name] : stop(`platform "${name}" is not built; there is: ${Object.keys(PLATFORMS).join(', ')}`));
+
+const ASK = {
+  madeForKids: '"made for kids"', aiContent: '"AI use" (altered or synthetic)', paidPromotion: '"paid promotion"',
+  ownBrand: '"your brand" (the video promotes the person\'s own business)',
+};
+function checkAnswers(v, site, bad) {
+  for (const q of site.questions) if (typeof v[q] !== 'boolean') bad(`${ASK[q]} has no answer: ask the person, then set ${q} to true or false`);
+  if (typeof v.aiContent === 'boolean' && !v.aiReason) bad('write in aiReason, in one line, why the "AI use" answer is right');
+}
+function checkCover(thumb, v, media, bad, warn) {
+  if (!thumb) return;
+  if (!/\.(jpe?g|png)$/i.test(v.thumbnail)) bad('the thumbnail must be a JPG or PNG');
+  if (media?.width && thumb.width && (media.height > media.width) !== (thumb.height > thumb.width)) warn('the thumbnail and the video do not have the same direction (tall or wide): it will be cropped');
+}
+const upright = (media) => !media?.width || media.height > media.width;
+const count = (text, re) => (text.match(re) || []).length;
+
+function checkTikTok(v, media, thumb, bad, warn, channelOk) {
+  const text = v.caption || '';
+  if (text.length > 4000) bad(`the caption has ${text.length} characters; TikTok allows 4000 at most`);
+  else if (text.length > 2200) warn(`the caption has ${text.length} characters; TikTok's own documents say 2200. Look at the counter on the page`);
+  if (v.paidPromotion && (v.visibility === 'private' || !channelOk)) bad('TikTok does not allow "Only you" for branded content, and the first upload on an account is "Only you". Post a video without paid promotion first');
+  if (!/\.(mp4|mov|webm)$/i.test(v.file || '')) warn('MP4 is the safe choice for TikTok');
+  if (media?.size > 30 * GB) bad('the file is over 30 GB');
+  if (media?.seconds > 3600) bad('the video is over 60 minutes');
+  if (!upright(media)) warn('the video is not vertical: TikTok shows it small');
+  checkCover(thumb, v, media, bad, warn);
+}
+function checkInstagram(v, media, thumb, bad, warn) {
+  const text = v.caption || '';
+  if (text.length > 2200) bad(`the caption has ${text.length} characters; Instagram allows 2200`);
+  const tags = count(text, /(^|\s)#[^\s#]+/g);
+  if (tags > 30) bad(`the caption has ${tags} hashtags; Instagram allows 30 at most`);
+  else if (tags > 5) warn(`the caption has ${tags} hashtags; Instagram is cutting the limit to 5`);
+  if (count(text, /(^|\s)@[\w.]+/g) > 20) bad('the caption has more than 20 @ names');
+  if (!/\.(mp4|mov)$/i.test(v.file || '')) bad('Instagram takes MP4 or MOV');
+  if (media?.seconds && media.seconds < 3) bad('the video is under 3 seconds');
+  if (media?.seconds > 1200) bad('the video is over 20 minutes');
+  else if (media?.seconds > 180) warn('over 3 minutes: Instagram does not recommend it to new people');
+  if (!upright(media)) warn('the video is not vertical: a reel is 9:16');
+  if (v.paidPromotion) warn(APP_LABEL);
+  checkCover(thumb, v, media, bad, warn);
+}
+function checkFacebook(v, media, thumb, bad, warn) {
+  if (!/\.(mp4|mov)$/i.test(v.file || '')) warn('MP4 is the safe choice for Facebook');
+  if (media?.seconds && media.seconds < 3) bad('the video is under 3 seconds');
+  if (v.paidPromotion) warn(APP_LABEL);
+  checkCover(thumb, v, media, bad, warn);
+}
+const APP_LABEL = 'the paid partnership label may be missing in Business Suite. Not there: keep it as a draft, and the person adds the label in the app';
 
 function checkYouTube(v, media, thumb, bad, warn) {
   const title = v.title || '';
@@ -54,10 +157,6 @@ function checkYouTube(v, media, thumb, bad, warn) {
     if (total > 500) bad(`the tags add up to ${total} characters; YouTube allows 500`);
     if (tags.some((t) => t.length > 100)) bad('a tag is longer than 100 characters');
   }
-  if (typeof v.madeForKids !== 'boolean') bad('"made for kids" has no answer: ask the person, then set madeForKids to true or false');
-  if (typeof v.aiContent !== 'boolean') bad('"AI use" (altered or synthetic) has no answer: ask the person, then set aiContent to true or false');
-  else if (!v.aiReason) bad('write in aiReason, in one line, why the "AI use" answer is right');
-  if (typeof v.paidPromotion !== 'boolean') bad('"paid promotion" has no answer: ask the person, then set paidPromotion to true or false');
   if (!/\.(mov|mpe?g|mpg|mp4|m4v|avi|wmv|flv|3gpp?|webm|mkv)$/i.test(v.file || '')) warn('this file type is not on YouTube\'s list; MP4 is the safe choice');
   if (media) {
     if (media.size > 256 * GB) bad('the file is over 256 GB');
@@ -128,8 +227,7 @@ function open(file, ctx) {
   if (!file) stop(HELP);
   const f = path.resolve(file);
   const plan = readJson(ctx, f);
-  const site = PLATFORMS[plan.platform];
-  if (!site) stop(`platform "${plan.platform}" is not built; there is: ${Object.keys(PLATFORMS).join(', ')}`);
+  const site = siteOf(plan.platform);
   if (!site.channel.test(plan.channel || '')) stop(`channel must be ${site.channelHint}`);
   try { wallClock(plan.timezone, 0); if (!plan.timezone) throw 0; } catch { stop(`timezone "${plan.timezone}" is not a zone name like America/New_York`); }
   const cap = plan.maxUploadsPerDay ?? 7;
@@ -147,15 +245,32 @@ const find = (S, id) => S.plan.videos.find((v) => v.id === id) || stop(`no video
 const digest = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 24);
 const print = (S, file) => { try { return fingerprint(S.at(file)); } catch { return null; } };
 
+const label = (v) => v.title || (v.caption || '').trim().split('\n')[0].slice(0, 60) || path.basename(v.file || '');
+const onSite = (u) => !!(u.url || u.landed);
+const place = (l) => l.url || 'no public link yet';
+
 /** What the person approves. Any change to it, or to the files, needs a new yes. */
 function approvalHash(S, v) {
-  const what = [S.plan.platform, S.plan.channel.toLowerCase(), S.plan.timezone, print(S, v.file), v.title, v.description, v.tags, v.thumbnail ? print(S, v.thumbnail) : null, v.visibility, v.visibility === 'scheduled' ? v.publishAt : null, v.madeForKids, v.aiContent, v.paidPromotion];
+  const what = [S.plan.platform, S.plan.channel.toLowerCase(), S.plan.timezone, print(S, v.file), v.visibility, v.visibility === 'scheduled' ? v.publishAt : null, fields(S, v)];
   return digest(what);
 }
 const approved = (S, v) => !!v.approved && v.approved.hash === approvalHash(S, v);
 const passed = (S, v) => v.visibility === 'scheduled' && toUtc(v.publishAt, S.plan.timezone) <= S.ctx.now;
+/** Why the publish time cannot work, or null. */
+function badTime(S, v) {
+  const t = toUtc(v.publishAt, S.plan.timezone);
+  if (t === null) return `publishAt "${v.publishAt ?? ''}" is not a real time in ${S.plan.timezone}; write it like 2027-01-05T18:00`;
+  if (t <= S.ctx.now) return `publishAt ${v.publishAt} has passed; ask for a new time`;
+  if (t < S.ctx.now + (S.site.window?.min || 0)) return `publishAt ${v.publishAt} is too soon: ${S.site.name} needs ${S.site.window.min / MINUTE} minutes; ask for a new time`;
+  return null;
+}
+/** When the site starts to accept this publish time (ms), or null when it does already. */
+function opens(S, v) {
+  const t = v.visibility === 'scheduled' && S.site.window ? toUtc(v.publishAt, S.plan.timezone) - S.site.window.max : 0;
+  return t > S.ctx.now ? t : null;
+}
 /** The texts and answers as they are now. */
-const fields = (S, v) => ({ title: v.title, description: v.description || '', tags: v.tags || [], thumbnail: v.thumbnail ? print(S, v.thumbnail) : null, ...Object.fromEntries(S.site.questions.map((q) => [q, v[q]])) });
+const fields = (S, v) => ({ ...Object.fromEntries(S.site.text.map((k) => [k, v[k] || (k === 'tags' ? [] : '')])), thumbnail: v.thumbnail ? print(S, v.thumbnail) : null, ...Object.fromEntries(S.site.questions.map((q) => [q, v[q]])) });
 /** The same as fingerprints, kept in the plan to see later what the site does not have yet. No text, so an edit of the plan cannot change it by accident. */
 const snapshot = (S, v) => Object.fromEntries(Object.entries(fields(S, v)).map(([k, x]) => [k, digest(x)]));
 /** What must still change on the site for a video that is already there. */
@@ -184,24 +299,27 @@ function inspect(S, v) {
     if (r === 'missing') { warn(`ffprobe is not installed, so the length and shape of the ${what} were not checked`); return { size: st.size }; }
     return { size: st.size, ...r };
   };
-  if (!(v.title || '').trim()) bad('no title');
+  if (site.text.includes('title') && !(v.title || '').trim()) bad('no title');
+  if (site.text.includes('caption') && !(v.caption || '').trim()) warn('no caption');
   if (!site.visibilities.includes(v.visibility)) bad(`visibility must be one of: ${site.visibilities.join(', ')}`);
   if (v.visibility === 'scheduled') {
-    const t = toUtc(v.publishAt, plan.timezone);
-    if (t === null) bad(`publishAt "${v.publishAt ?? ''}" is not a real time in ${plan.timezone}; write it like 2027-01-05T18:00`);
-    else if (t <= ctx.now) bad(`publishAt ${v.publishAt} has passed; ask for a new time`);
-    else if (t < ctx.now + 36e5) warn('goes public in under an hour: processing may not be ready');
+    const no = badTime(S, v), from = opens(S, v);
+    if (no) bad(no);
+    else if (from) warn(`${site.name} takes a publish time ${site.window.max / DAY} days ahead at most: this one can go up from ${wallClock(plan.timezone, from).replace('T', ' ')}`);
+    else if (toUtc(v.publishAt, plan.timezone) < ctx.now + 36e5) warn('goes public in under an hour: processing may not be ready');
   }
   if (v.file) media = look(v.file, 'video'); else bad('no video file');
-  if (v.thumbnail) thumb = look(v.thumbnail, 'thumbnail'); else warn('no thumbnail: YouTube picks a frame');
-  site.check(v, media, thumb, bad, warn);
+  if (v.thumbnail) thumb = look(v.thumbnail, 'thumbnail'); else warn(`no thumbnail: ${site.name} picks a frame`);
+  checkAnswers(v, site, bad);
+  site.check(v, media, thumb, bad, warn, !!S.chan.ok);
   if (media && !v.allowRepeat) {
     const fp = print(S, v.file);
-    const old = S.chan.uploads.find((u) => u.url && u.fingerprint === fp);
-    if (old) bad(`this file is already on the channel: ${old.url} (${old.at.slice(0, 10)}). If a second copy is wanted, set allowRepeat to true`);
+    const old = S.chan.uploads.find((u) => onSite(u) && u.fingerprint === fp && u.key !== v.uploadKey);
+    if (old) bad(`this file is already on the channel: ${place(old)} (${old.at.slice(0, 10)}). If a second copy is wanted, set allowRepeat to true`);
     if (plan.videos.some((o) => o !== v && plan.videos.indexOf(o) < plan.videos.indexOf(v) && print(S, o.file || '') === fp)) bad('the same file is in the plan twice');
   }
-  if (plan.videos.some((o) => o !== v && o.title && o.title === v.title)) warn('another video in the plan has the same title');
+  const main = site.text[0];
+  if (plan.videos.some((o) => o !== v && o[main] && o[main] === v[main])) warn(`another video in the plan has the same ${main}`);
   return { problems, warnings };
 }
 
@@ -213,54 +331,88 @@ function decide(S) {
   const wrong = vids.find((v) => v.wrong);
   if (wrong) return { action: 'fix', id: wrong.id, link: wrong.landed.url, tell: wrong.wrong };
   const open_ = vids.find((v) => v.status === 'uploading');
-  if (open_) return { action: 'verify', id: open_.id, title: open_.title, tell: 'This upload was started and never finished. Look for it on the channel\'s content page before anything else. There: finish it, then "done". Not there: "fail".' };
+  if (open_) return { action: 'verify', id: open_.id, title: label(open_), tell: 'This upload was started and never finished. Look for it on the channel\'s content page, and in the drafts, before anything else. There: finish it, then "done". Not there: "fail".' };
   const stuck = vids.find((v) => v.status !== 'uploaded' && (v.fails || 0) >= 2);
-  if (stuck) return ask(`"${stuck.title}" failed ${stuck.fails} times (${stuck.why}). Tell the person and stop. To try again after a fix, set its fails to 0.`, { id: stuck.id });
+  if (stuck) return ask(`"${label(stuck)}" failed ${stuck.fails} times (${stuck.why}). Tell the person and stop. To try again after a fix, set its fails to 0.`, { id: stuck.id });
 
-  const landed = chan.uploads.filter((u) => u.url);
-  if (!chan.ok && landed.length) return ask('The first upload on this channel is private. Give the person the link and ask them to look at it: right channel, title, thumbnail, picture and sound. After their yes: "channel-ok".', { link: landed[0].url });
+  const landed = chan.uploads.filter(onSite);
+  if (!chan.ok && landed.length) return ask(`The first upload on this channel is ${site.first === 'draft' ? 'a draft, so nothing is public. Tell the person where to find it' : 'private. Give the person the link, or show where it is on the site'}, and ask them to look at it: right channel, text, thumbnail, picture and sound. After their yes: "channel-ok".`, { link: landed[0].url, title: landed[0].title });
 
+  let later = null;
   for (const v of vids) {
     if (complete(S, v)) continue;
     const landedAlready = v.status === 'uploaded';
-    const as = chan.ok ? v.visibility : 'private';
+    const as = chan.ok ? v.visibility : site.first;
     const set = landedAlready ? pending(S, v) : null;
-    const { problems, warnings } = set ? { problems: set.publishAt && passed(S, v) ? [`publishAt ${v.publishAt} has passed; ask for a new time`] : [] } : inspect(S, v);
-    if (problems.length) return ask('This video is not ready.', { id: v.id, title: v.title, problems });
-    if (as !== 'private' && !approved(S, v)) {
-      const waiting = vids.filter((o) => !complete(S, o) && o.visibility !== 'private' && !approved(S, o)).map((o) => o.id);
-      return ask('Show the person the plan (status) and ask for a yes before anything goes public. After their yes: "approve".', { waiting });
+    const late = set?.publishAt ? badTime(S, v) : null;
+    const { problems, warnings } = set ? { problems: late ? [late] : [] } : inspect(S, v);
+    if (problems.length) return ask('This video is not ready.', { id: v.id, title: label(v), problems });
+    const again = (o) => !!site.onlyNewCanBeScheduled && o.status === 'uploaded' && !!pending(S, o).publishAt;
+    if (as !== site.first && !approved(S, v)) {
+      const waiting = vids.filter((o) => !complete(S, o) && o.visibility !== site.first && !approved(S, o));
+      const twice = waiting.filter(again).map((o) => o.id);
+      return ask('Show the person the plan (status) and ask for a yes before anything goes public. After their yes: "approve".', { waiting: waiting.map((o) => o.id), ...(twice.length && { deleteAndUploadAgain: twice, note: `${site.name} can only schedule a new upload. Tell the person that you delete the copy of these videos that is there now and upload it again` }) });
     }
-    if (set) return { action: 'change', id: v.id, link: v.landed.url, now: v.landed.visibility, set };
+    if (as === 'scheduled' && (!set || set.publishAt) && opens(S, v)) { later = Math.min(later ?? Infinity, opens(S, v)); continue; }
+    if (set && again(v)) return { action: 'replace', id: v.id, link: v.landed.url, title: label(v), now: v.landed.visibility, tell: `${site.name} can only schedule a new upload. Delete this one video on the site, check that it is gone, run "removed", then "next".` };
+    if (set) return { action: 'change', id: v.id, link: v.landed.url, title: label(v), now: v.landed.visibility, set };
     const recent = chan.uploads.filter((u) => ctx.now - Date.parse(u.at) < DAY);
     if (recent.length >= cap) return { action: 'wait', until: new Date(Date.parse(recent[recent.length - cap].at) + DAY).toISOString(), tell: `${recent.length} uploads in the last 24 hours; this plan allows ${cap}.` };
     return {
       action: 'upload', id: v.id, channel: plan.channel, guide: site.guide, uploadAs: as,
-      why: as === v.visibility ? undefined : `first upload on this channel: private now, "${v.visibility}" after the person checked it`,
-      file: S.at(v.file), title: v.title, description: v.description || '', tags: v.tags || [], thumbnail: v.thumbnail ? S.at(v.thumbnail) : null,
+      why: as === v.visibility ? undefined : `first upload on this channel: ${site.first} now, "${v.visibility}" after the person checked it`,
+      file: S.at(v.file), ...Object.fromEntries(site.text.map((k) => [k, v[k] || (k === 'tags' ? [] : '')])), thumbnail: v.thumbnail ? S.at(v.thumbnail) : null,
       publishAt: as === 'scheduled' ? v.publishAt : undefined, timezone: as === 'scheduled' ? plan.timezone : undefined,
       ...Object.fromEntries(site.questions.map((q) => [q, v[q]])), aiReason: v.aiReason, warnings,
     };
   }
-  const live = vids.filter((v) => v.landed?.visibility === 'scheduled' && passed(S, v)).map((v) => ({ id: v.id, link: v.landed.url }));
-  if (live.length) return { action: 'check-public', videos: live, tell: 'The publish time has passed. Open each link signed out. Public: "done" with --visibility public. Not public: tell the person.' };
+  const live = vids.filter((v) => v.landed?.visibility === 'scheduled' && passed(S, v)).map((v) => ({ id: v.id, title: label(v), link: v.landed.url }));
+  if (live.length) return { action: 'check-public', videos: live, tell: 'The publish time has passed. Get the link from the site if there is none here, and open each one signed out. Public: "done" with --visibility public and --url. Not public: tell the person.' };
+  if (later) return { action: 'wait', until: new Date(later).toISOString(), tell: `${site.name} takes a publish time ${site.window.max / DAY} days ahead at most. The rest of the plan goes on then.` };
   return { action: 'finished', tell: 'Every video is where the plan wants it.' };
 }
+
+const SHORT = { madeForKids: 'kids', aiContent: 'AI', paidPromotion: 'paid', ownBrand: 'own brand' };
+const blank = (site, id, file) => ({
+  id, file, ...Object.fromEntries(site.text.map((k) => [k, k === 'tags' ? [] : ''])), thumbnail: null, visibility: site.first, publishAt: null,
+  ...Object.fromEntries(site.questions.map((q) => [q, null])), aiReason: '',
+});
 
 const COMMANDS = {
   new({ pos: [file, ...videos], opt }, ctx) {
     if (!file || !videos.length || !opt.channel) stop(HELP);
     const f = path.resolve(file);
     if (ctx.store.read(f) !== null) stop(`${f} is already there; edit it, or pick another name`);
-    const site = PLATFORMS[opt.platform || 'youtube'];
-    if (!site) stop(`platform "${opt.platform}" is not built; there is: ${Object.keys(PLATFORMS).join(', ')}`);
+    const site = siteOf(opt.platform || 'youtube');
     if (!site.channel.test(opt.channel)) stop(`--channel must be ${site.channelHint}`);
     writeJson(ctx, f, {
       platform: opt.platform || 'youtube', channel: opt.channel, timezone: opt.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone, maxUploadsPerDay: 7,
-      videos: videos.map((v, i) => ({ id: `v${i + 1}`, file: path.resolve(v), title: '', description: '', tags: [], thumbnail: null, visibility: 'private', publishAt: null, madeForKids: null, aiContent: null, aiReason: '', paidPromotion: null })),
+      videos: videos.map((v, i) => blank(site, `v${i + 1}`, path.resolve(v))),
     });
     open(f, ctx);
     return `Wrote ${f} with ${videos.length} video(s). Fill in the empty fields, then run check.`;
+  },
+  copy({ pos: [file, target], opt }, ctx) {
+    const S = open(file, ctx);
+    if (!target || !opt.platform || !opt.channel) stop(HELP);
+    const f = path.resolve(target), site = siteOf(opt.platform);
+    if (ctx.store.read(f) !== null) stop(`${f} is already there; edit it, or pick another name`);
+    if (!site.channel.test(opt.channel)) stop(`--channel must be ${site.channelHint}`);
+    const words = (v) => (S.site.text.includes('caption') ? v.caption || '' : [v.title, v.description].filter(Boolean).join('\n\n'));
+    writeJson(ctx, f, {
+      platform: opt.platform, channel: opt.channel, timezone: S.plan.timezone, maxUploadsPerDay: S.cap,
+      videos: S.plan.videos.map((v) => {
+        const out = blank(site, v.id, S.at(v.file));
+        if (site.text.includes('caption')) out.caption = words(v); else out.description = words(v);
+        if (v.thumbnail) out.thumbnail = S.at(v.thumbnail);
+        if (['scheduled', 'public'].includes(v.visibility)) Object.assign(out, { visibility: v.visibility, publishAt: v.publishAt });
+        // "yes" stays yes. "no" is asked again: each platform draws the line for AI somewhere else.
+        if (v.aiContent === true) Object.assign(out, { aiContent: true, aiReason: v.aiReason });
+        if (typeof v.paidPromotion === 'boolean') out.paidPromotion = v.paidPromotion;
+        return out;
+      }),
+    });
+    return `Wrote ${f} for ${site.name}. Read each text again for ${site.name}, answer what is empty, then run check. Nothing is approved yet.`;
   },
   spread({ pos: [file], opt }, ctx) {
     const S = open(file, ctx);
@@ -275,7 +427,7 @@ const COMMANDS = {
     });
     todo.forEach((v, i) => { v.visibility = 'scheduled'; v.publishAt = times[i]; });
     S.save();
-    return todo.map((v) => `${v.id}  ${v.publishAt} ${S.plan.timezone}  ${v.title || path.basename(v.file)}`).join('\n') || 'Nothing left to schedule.';
+    return todo.map((v) => `${v.id}  ${v.publishAt} ${S.plan.timezone}  ${label(v)}`).join('\n') || 'Nothing left to schedule.';
   },
   check({ pos: [file] }, ctx) {
     const S = open(file, ctx);
@@ -285,11 +437,11 @@ const COMMANDS = {
       if (v.status === 'uploaded') continue;
       const { problems, warnings } = inspect(S, v);
       n += problems.length;
-      out.push(`${v.id}  ${problems.length ? 'NOT READY' : 'ready'}  ${v.title || path.basename(v.file || '')}`, ...problems.map((p) => `    fix:  ${p}`), ...warnings.map((w) => `    note: ${w}`));
+      out.push(`${v.id}  ${problems.length ? 'NOT READY' : 'ready'}  ${label(v)}`, ...problems.map((p) => `    fix:  ${p}`), ...warnings.map((w) => `    note: ${w}`));
     }
     const days = {};
     for (const v of S.plan.videos) if (v.visibility === 'scheduled' && v.publishAt) days[v.publishAt.slice(0, 10)] = (days[v.publishAt.slice(0, 10)] || 0) + 1;
-    for (const [d, c] of Object.entries(days)) if (c > 3) out.push(`note: ${c} videos go public on ${d}. Many similar videos at once can count as spam on YouTube.`);
+    for (const [d, c] of Object.entries(days)) if (c > 3) out.push(`note: ${c} videos go public on ${d}. Many similar videos at once can count as spam on ${S.site.name}.`);
     out.push(n ? `${n} thing(s) to fix.` : 'Ready.');
     return { code: n ? 1 : 0, out: out.join('\n') };
   },
@@ -302,34 +454,36 @@ const COMMANDS = {
     v.uploadAs = d.uploadAs;
     v.sent = snapshot(S, v);
     v.uploadKey = `${at} ${id}`;
-    S.chan.uploads.push({ at, key: v.uploadKey, title: v.title, fingerprint: print(S, v.file) });
+    S.chan.uploads.push({ at, key: v.uploadKey, title: label(v), fingerprint: print(S, v.file) });
     S.save();
     return `Started ${id}. Upload it as ${d.uploadAs}.`;
   },
   done({ pos: [file, id], opt }, ctx) {
     const S = open(file, ctx), v = find(S, id);
     if (!['uploading', 'uploaded'].includes(v.status)) stop(`${id} was never started`);
-    const vid = S.site.videoId(String(opt.url || ''));
-    if (!vid) stop('--url must be the link of this video');
     if (!S.site.visibilities.includes(opt.visibility)) stop(`--visibility must be what the site shows: ${S.site.visibilities.join(', ')}`);
-    if (v.landed && v.landed.videoId !== vid) stop(`${id} is already ${v.landed.url}; this is another video`);
-    const twin = S.chan.uploads.find((u) => u.url === S.site.link(vid) && u.key !== v.uploadKey);
+    const given = opt.url === undefined ? undefined : S.site.videoId(String(opt.url), S.plan);
+    if (opt.url === undefined ? !v.landed?.videoId && !S.site.noLink.includes(opt.visibility) : !given) stop(`--url must be the link of this video on ${S.plan.channel}`);
+    if (v.landed?.videoId && given && v.landed.videoId !== given) stop(`${id} is already ${v.landed.url}; this is another video`);
+    const vid = given || v.landed?.videoId;
+    const twin = vid && S.chan.uploads.find((u) => u.url === S.site.link(vid, S.plan) && u.key !== v.uploadKey);
     if (twin) stop(`${twin.url} is "${twin.title}", not ${id}`);
     const yes = S.chan.ok && approved(S, v);
-    const may = v.status === 'uploading' ? v.uploadAs : yes ? v.visibility : 'private';
+    const may = v.status === 'uploading' ? v.uploadAs : yes ? v.visibility : S.site.first;
     const wentLive = may === 'scheduled' && opt.visibility === 'public' && passed(S, v);
     const asBefore = v.landed?.visibility === opt.visibility && !v.wrong;
     const entry = S.chan.uploads.find((u) => u.key === v.uploadKey) || stop(`the history in ${ctx.home} does not know this upload; was the plan made on another computer?`);
-    entry.url = S.site.link(vid);
-    if (v.status === 'uploaded' && (yes || v.visibility === 'private')) v.sent = snapshot(S, v);
+    entry.landed = true;
+    if (vid) entry.url = S.site.link(vid, S.plan);
+    if (v.status === 'uploaded' && (yes || v.visibility === S.site.first)) v.sent = snapshot(S, v);
     v.status = 'uploaded';
     v.landed = { videoId: vid, url: entry.url, visibility: opt.visibility, publishAt: opt['publish-at'], at: new Date(ctx.now).toISOString() };
     delete v.wrong;
-    if (opt.visibility !== may && opt.visibility !== 'private' && !wentLive && !asBefore) v.wrong = `WRONG: it is "${opt.visibility}" and only "${may}" was allowed. Set it to private on the site now, run done again, and tell the person.`;
+    if (opt.visibility !== may && opt.visibility !== S.site.first && !wentLive && !asBefore) v.wrong = `WRONG: it is "${opt.visibility}" and only "${may}" was allowed. ${S.site.undo}. Then run done again (or removed, when it is deleted), and tell the person.`;
     else if (opt.visibility === 'scheduled' && opt['publish-at'] !== v.publishAt) v.wrong = `WRONG TIME: the plan says ${v.publishAt} (${S.plan.timezone}), the site shows ${opt['publish-at'] || 'nothing you passed in --publish-at'}. Fix it on the site, then run done again.`;
     S.save();
     if (v.wrong) return { code: 1, out: v.wrong };
-    return `${id} is on the channel, ${opt.visibility}: ${entry.url}`;
+    return `${id} is on the channel, ${opt.visibility}: ${place(entry)}`;
   },
   fail({ pos: [file, id], opt }, ctx) {
     const S = open(file, ctx), v = find(S, id);
@@ -343,8 +497,9 @@ const COMMANDS = {
     const S = open(file, ctx), v = find(S, id);
     if (v.status !== 'uploaded') stop(`${id} is not on the channel`);
     const entry = S.chan.uploads.find((u) => u.key === v.uploadKey);
-    if (entry) delete entry.url;
-    for (const k of ['landed', 'wrong', 'sent', 'approved', 'uploadAs', 'uploadKey']) delete v[k];
+    const next = decide(S), keep = next.action === 'replace' && next.id === id;
+    if (entry) { delete entry.url; delete entry.landed; }
+    for (const k of ['landed', 'wrong', 'sent', 'uploadAs', 'uploadKey', ...(keep ? [] : ['approved'])]) delete v[k];
     v.status = 'planned';
     S.save();
     return `${id} can be uploaded again.`;
@@ -352,7 +507,7 @@ const COMMANDS = {
   'channel-ok'({ pos: [file], opt }, ctx) {
     const S = open(file, ctx);
     if (typeof opt.words !== 'string') stop('--words "what the person said" is needed. Only the person can say the channel is right');
-    if (!S.chan.uploads.some((u) => u.url)) stop('there is no upload to look at yet; the first one goes up private');
+    if (!S.chan.uploads.some(onSite)) stop(`there is no upload to look at yet; the first one goes up ${S.site.first === 'draft' ? 'as a draft' : 'private'}`);
     S.chan.ok = { at: new Date(ctx.now).toISOString(), words: opt.words };
     S.save();
     return `${S.plan.channel} is checked. Next: the person approves the plan.`;
@@ -360,26 +515,27 @@ const COMMANDS = {
   approve({ pos: [file, ...ids], opt }, ctx) {
     const S = open(file, ctx);
     if (typeof opt.words !== 'string') stop('--words "what the person said" is needed. Only the person can approve');
-    if (!S.chan.ok) stop('not yet: the first upload on this channel goes up private and the person looks at it first');
+    if (!S.chan.ok) stop(`not yet: the first upload on this channel goes up ${S.site.first === 'draft' ? 'as a draft' : 'private'} and the person looks at it first`);
     const vids = ids.length ? ids.map((id) => find(S, id)) : S.plan.videos.filter((v) => !complete(S, v));
     for (const v of vids) if (v.status !== 'uploaded') { const { problems } = inspect(S, v); if (problems.length) stop(`${v.id} is not ready: ${problems[0]}`); }
     for (const v of vids) v.approved = { at: new Date(ctx.now).toISOString(), words: opt.words, hash: approvalHash(S, v) };
     S.save();
     return `Approved: ${vids.map((v) => v.id).join(', ') || 'nothing left'}. A change to a video after this needs a new yes.`;
   },
-  status({ pos: [file] }, ctx) {
+  status({ pos: [file, ...more] }, ctx) {
+    if (more.length) return [file, ...more].map((f) => COMMANDS.status({ pos: [f] }, ctx)).join('\n\n');
     const S = open(file, ctx);
     const answer = (x) => (x === true ? 'yes' : x === false ? 'no' : '?');
     return [`${S.plan.channel} (${S.plan.platform}), times in ${S.plan.timezone}, channel checked: ${S.chan.ok ? 'yes' : 'no'}`, ...S.plan.videos.map((v) => {
       const goal = `${v.visibility}${v.visibility === 'scheduled' ? ` ${v.publishAt}` : ''}`;
-      const now = v.status === 'uploaded' ? `on the channel, ${v.landed.visibility}: ${v.landed.url}` : v.status || 'planned';
-      return `${v.id}  ${v.title || '(no title)'}\n    plan: ${goal}; approved: ${v.visibility === 'private' ? 'not needed' : approved(S, v) ? 'yes' : 'no'}; kids: ${answer(v.madeForKids)}; AI: ${answer(v.aiContent)}; paid: ${answer(v.paidPromotion)}\n    now:  ${now}`;
+      const now = v.status === 'uploaded' ? `on the channel, ${v.landed.visibility}: ${place(v.landed)}` : v.status || 'planned';
+      return `${v.id}  ${label(v)}\n    plan: ${goal}; approved: ${v.visibility === S.site.first ? 'not needed' : approved(S, v) ? 'yes' : 'no'}; ${S.site.questions.map((q) => `${SHORT[q]}: ${answer(v[q])}`).join('; ')}\n    now:  ${now}`;
     })].join('\n');
   },
 };
 
 export function run(argv, over = {}) {
-  const ctx = { home: process.env.AUTOPOST_HOME || path.join(os.homedir(), '.youtube-autopost'), now: Date.now(), probe: ffprobe, store: disk, ...over };
+  const ctx = { home: process.env.AUTOPOST_HOME || path.join(os.homedir(), '.social-autopost'), now: Date.now(), probe: ffprobe, store: disk, ...over };
   const pos = [], opt = {};
   for (let i = 1; i < argv.length; i++) {
     if (!argv[i].startsWith('--')) pos.push(argv[i]);

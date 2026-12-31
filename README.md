@@ -14,7 +14,7 @@ Skills for Claude Code and other agents that read `SKILL.md`.
 | [creator-scanner](skills/creator-scanner) | Break down a TikTok or Instagram creator's most viral videos. |
 | [gsheets](skills/gsheets) | Read, write and format Google Sheets with a service account. |
 | [oat-refresh](skills/oat-refresh) | Sync a TikTok creator roster sheet into a dashboard and scrape new videos. |
-| [youtube-autopost](skills/youtube-autopost) | Upload finished videos to your YouTube channel through the browser, one or a whole posting plan. |
+| [social-autopost](skills/social-autopost) | Post finished videos to YouTube, TikTok, Instagram and Facebook through the browser, one or a whole posting plan. |
 
 ## Install
 

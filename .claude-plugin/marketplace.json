@@ -97,12 +97,12 @@
       ]
     },
     {
-      "name": "youtube-autopost",
-      "description": "Upload finished videos to your YouTube channel through the browser, one or a whole posting plan.",
+      "name": "social-autopost",
+      "description": "Post finished videos to YouTube, TikTok, Instagram and Facebook through the browser, one or a whole posting plan.",
       "source": "./",
       "strict": false,
       "skills": [
-        "./skills/youtube-autopost"
+        "./skills/social-autopost"
       ]
     }
   ]

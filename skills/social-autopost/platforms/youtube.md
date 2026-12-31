@@ -53,7 +53,7 @@ Steps:
    - Private, unlisted or public: Save or publish.
    - Scheduled: the Schedule card, then date, time and time zone. Read the zone on the page and compare it with the plan's `timezone`. If the exact time is not accepted, do not round it: ask.
    - Premiere stays off unless they asked for it.
-6. Note the video link. Save. For a private video Studio says "This video is only visible to you".
+6. Note the video link. Save, as a click of its own (see SKILL.md). For a private video Studio says "This video is only visible to you".
 7. **Stay on the page until the upload itself has finished** (processing may go on). Leaving early breaks it. For a big file, look every few minutes.
 
 Closed the window too early? YouTube keeps the video as private on the Content page.
