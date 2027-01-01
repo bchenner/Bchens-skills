@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Practice page</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+  [role=textbox] { border: 1px solid #888; padding: .5rem; min-height: 3rem; white-space: pre-wrap; }
+  fieldset, form { margin: 1rem 0; } label { margin-right: 1rem; } td, th { padding: .3rem .8rem .3rem 0; text-align: left; } [hidden] { display: none !important; } #error { color: #b00020; }
+</style>
+<p><b>Practice page.</b> Nothing leaves this computer. The stages and names follow the help pages of TikTok Studio (/tiktok) and Meta Business Suite (/meta); the real pages can look different.</p>
+<main id="app"></main>
+<script>
+// Both real sites start on the wrong choice for a first upload, so this page does too: "Everyone" on TikTok, both accounts ticked on Meta.
+const tiktok = location.pathname === '/tiktok';
+const saved = [];
+window.practice = { saved };
+const $ = (id) => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const radio = (name, options) => options.map(([v, text, on]) => `<label><input type="radio" name="${name}" value="${v}"${on ? ' checked' : ''}> ${text}</label>`).join('');
+const toggle = (id, text) => `<p><label><input type="checkbox" role="switch" id="${id}"> ${text}</label></p>`;
+$('app').innerHTML = `
+  <p id="account">${tiktok ? 'Signed in as <b>@practice</b>' : 'Page: <b>Practice Page</b> (@practice.page)'}</p>
+  <button id="new">${tiktok ? 'Upload' : 'Create reel'}</button>
+  <form id="form" hidden onsubmit="return false">
+    <h2>${tiktok ? 'Upload video' : 'Create reel'}</h2>
+    ${tiktok ? '' : `<fieldset><legend>Post to</legend><label><input type="checkbox" name="to" value="facebook" checked> Practice Page (Facebook Page)</label><label><input type="checkbox" name="to" value="instagram" checked> practice (Instagram profile)</label></fieldset>`}
+    <p><button id="pick">${tiktok ? 'Select video' : 'Add video'}</button> <span id="filename">no file</span> <span id="progress" role="status"></span><input type="file" id="file" accept="video/*" hidden></p>
+    <p><button id="cover">${tiktok ? 'Upload cover' : 'Upload image'}</button> ${tiktok ? 'Cover' : 'Thumbnail'}: <span id="covername">from the video</span><input type="file" id="coverfile" accept="image/jpeg,image/png" hidden></p>
+    <b>${tiktok ? 'Description' : 'Reel details'}</b><div role="textbox" id="caption" contenteditable="true" aria-label="${tiktok ? 'Description' : 'Text'}"></div>
+    ${tiktok ? `<p><label>Who can watch this video <select id="who"><option>Everyone</option><option>Friends</option><option>Only you</option></select></label></p>
+    <fieldset><legend>When to post</legend>${radio('when', [['now', 'Now', true], ['schedule', 'Schedule']])}</fieldset>` : `<fieldset><legend>Scheduling options</legend>${radio('when', [['now', 'Publish now', true], ['schedule', 'Schedule'], ['draft', 'Save as draft']])}</fieldset>`}
+    <p id="time" hidden><label>Date <input id="date" aria-label="Date" value="2027-01-01"></label><label>Time <input id="clock" aria-label="Time" value="00:00"></label> in the account's time zone</p>
+    ${tiktok ? `<button id="more">Show more</button><div id="extra" hidden>${toggle('disclose', 'Disclose post content')}
+      <p id="brands" hidden><label><input type="checkbox" id="own"> Your brand</label><label><input type="checkbox" id="paid"> Branded content</label></p>${toggle('ai', 'AI-generated content')}</div>` : toggle('ai', 'Add AI label')}
+    <p id="error" role="alert"></p>
+    <button id="send">${tiktok ? 'Post' : 'Share'}</button> <button id="cancel">Discard</button>
+  </form>
+  <h2>${tiktok ? 'Posts' : 'Posts and reels'}</h2>
+  <table><thead><tr><th>Video</th><th>Account</th><th>Status</th><th>Time</th><th>Link</th><th></th></tr></thead><tbody id="rows"></tbody></table>`;
+
+let draft, editing, percent = 100;
+const when = () => document.querySelector('input[name=when]:checked').value;
+const names = () => { $('time').hidden = when() !== 'schedule'; $('send').textContent = { now: tiktok ? 'Post' : 'Share', schedule: 'Schedule', draft: 'Save' }[when()]; };
+const open = (post) => {
+  $('form').reset(); editing = post; draft = post ? { ...post } : {};
+  $('caption').textContent = post?.caption || ''; $('filename').textContent = post?.file || 'no file'; $('covername').textContent = post?.cover || 'from the video';
+  $('ai').checked = !!post?.ai; $('error').textContent = $('progress').textContent = '';
+  document.querySelectorAll('[name=to]').forEach((c) => { c.checked = !post || c.value === post.account; });
+  if (tiktok) $('extra').hidden = $('brands').hidden = true;
+  $('form').hidden = false; names();
+};
+$('new').onclick = () => open();
+$('cancel').onclick = () => { $('form').hidden = true; };
+$('pick').onclick = () => $('file').click();
+$('cover').onclick = () => $('coverfile').click();
+$('coverfile').onchange = (e) => { draft.cover = $('covername').textContent = e.target.files[0]?.name; };
+$('file').onchange = (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  Object.assign(draft, { file: f.name, size: f.size }); $('filename').textContent = f.name;
+  if (tiktok && !$('caption').innerText.trim()) $('caption').textContent = f.name.replace(/\.[^.]+$/, '');
+  percent = 0;
+  const t = setInterval(() => { percent = Math.min(100, percent + 25); $('progress').textContent = percent < 100 ? `Uploading ${percent}%` : 'Uploaded'; if (percent === 100) clearInterval(t); }, 400);
+};
+document.querySelectorAll('[name=when]').forEach((r) => { r.onchange = names; });
+if (tiktok) { $('more').onclick = () => { $('extra').hidden = false; }; $('disclose').onchange = (e) => { $('brands').hidden = !e.target.checked; }; }
+$('send').onclick = () => {
+  const how = when(), to = tiktok ? ['tiktok'] : [...document.querySelectorAll('[name=to]:checked')].map((c) => c.value);
+  const who = tiktok && $('who').value, paid = tiktok && $('disclose').checked && $('paid').checked;
+  $('error').textContent = !draft.file ? 'Add a video.' : percent < 100 ? 'Wait until the upload has finished.' : !to.length ? 'Choose where to post.'
+    : paid && who === 'Only you' ? 'Branded content visibility cannot be set to private.' : how === 'schedule' && who === 'Only you' ? 'A private video cannot be scheduled.' : '';
+  if ($('error').textContent) return;
+  const status = how === 'draft' ? 'Draft' : how === 'schedule' ? 'Scheduled' : tiktok ? who : 'Published';
+  if (editing) saved.splice(saved.indexOf(editing), 1);
+  for (const account of to) {
+    const id = String(Math.floor(1e15 + Math.random() * 8e15)) + '0000', live = how === 'now';
+    const url = !live ? '' : tiktok ? `https://www.tiktok.com/@practice/video/${id}` : account === 'facebook' ? `https://www.facebook.com/reel/${id.slice(0, 16)}` : `https://www.instagram.com/reel/P${id.slice(0, 10)}/`;
+    saved.push({ ...draft, account, caption: $('caption').innerText.trim(), status, at: how === 'schedule' ? `${$('date').value} ${$('clock').value}` : '', url, ai: $('ai').checked, ...(tiktok && { paid, own: $('disclose').checked && $('own').checked }) });
+  }
+  $('form').hidden = true; list();
+};
+const list = () => $('rows').replaceChildren(...saved.map((p) => {
+  const name = p.caption.split('\n')[0], remove = el('button', { textContent: 'Delete', ariaLabel: `Delete: ${name}` }), acts = el('td', {});
+  remove.onclick = () => { if (remove.textContent === 'Delete') { remove.textContent = 'Confirm delete'; remove.ariaLabel = `Confirm delete: ${name}`; return; } saved.splice(saved.indexOf(p), 1); list(); };
+  let status = p.status;
+  if (tiktok && p.status !== 'Scheduled') {
+    status = el('select', { ariaLabel: `Privacy: ${name}` }, ...['Everyone', 'Friends', 'Only you'].map((x) => el('option', { textContent: x, selected: x === p.status })));
+    status.onchange = () => { p.status = status.value; };
+  }
+  if (!tiktok && p.status !== 'Published') acts.append(Object.assign(el('button', { textContent: 'Edit reel', ariaLabel: `Edit reel: ${name}` }), { onclick: () => open(p) }), ' ');
+  acts.append(remove);
+  return el('tr', {}, el('td', { textContent: name }), el('td', { textContent: p.account }), el('td', {}, status), el('td', { textContent: p.at || 'today' }), el('td', { textContent: p.url }), acts);
+}).reverse());
+</script>
+</html>

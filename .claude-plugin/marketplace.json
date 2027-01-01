@@ -113,6 +113,15 @@
       "skills": [
         "./skills/oat-refresh"
       ]
+    },
+    {
+      "name": "social-autopost",
+      "description": "Post finished videos to YouTube, TikTok, Instagram and Facebook through the browser, one or a whole posting plan.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/social-autopost"
+      ]
     }
   ]
 }
